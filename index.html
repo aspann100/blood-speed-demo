@@ -1,0 +1,956 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>Blood Speed Test: Blood (WebAssembly) vs JavaScript</title>
+<style>
+:root{--bg:#0d0709;--card:#181013;--card2:#211519;--line:#332127;--txt:#f6ecee;--mut:#b39aa0;--blood:#e8213f;--blood2:#ff5a72;--js:#f0c419;--ok:#4fd18b;--warn:#ffb547}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--txt);font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+body{padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+.wrap{max-width:560px;margin:0 auto;padding:16px 14px 40px}
+header h1{font-size:26px;line-height:1.15;margin:6px 0 6px;letter-spacing:-.01em}
+header h1 span{color:var(--blood2)}
+.sub{color:var(--mut);font-size:14px;margin:0 0 14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;margin:12px 0}
+.btn{display:block;width:100%;min-height:56px;border:0;border-radius:14px;background:linear-gradient(180deg,var(--blood2),var(--blood));color:#fff;font-size:19px;font-weight:700;cursor:pointer;box-shadow:0 6px 20px rgba(232,33,63,.35)}
+.btn:disabled{opacity:.55;box-shadow:none}
+.btn.small{min-height:46px;font-size:16px;background:var(--card2);border:1px solid var(--line);box-shadow:none;color:var(--txt)}
+.status{font-size:13px;color:var(--mut);margin-top:10px;min-height:18px;text-align:center}
+.tabs{display:flex;gap:6px;margin:14px 0 4px}
+.tab{flex:1;min-height:44px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--mut);font-size:14px;font-weight:600;padding:4px}
+.tab[aria-selected=true]{background:var(--card2);color:var(--txt);border-color:var(--blood)}
+.wl h2{font-size:18px;margin:0 0 2px}
+.wl .desc{font-size:13px;color:var(--mut);margin:0 0 10px}
+.stage{position:relative;width:100%;background:#000;border-radius:12px;overflow:hidden;border:1px solid var(--line)}
+.stage canvas{display:block;width:100%;height:auto;image-rendering:pixelated}
+.logwrap{max-height:230px;overflow:auto;background:#0a0608;border:1px solid var(--line);border-radius:12px;padding:8px;font:11px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;color:#cdbcc0;-webkit-overflow-scrolling:touch}
+.logwrap mark{background:rgba(232,33,63,.45);color:#fff;border-radius:3px;padding:0 1px}
+.rows{margin-top:12px}
+.row{margin:9px 0}
+.row .lab{display:flex;justify-content:space-between;align-items:baseline;font-size:14px;gap:8px}
+.row .lab b{font-weight:700}
+.row .lab .t{font-variant-numeric:tabular-nums;color:var(--txt);white-space:nowrap}
+.track{height:14px;background:#0a0608;border-radius:7px;overflow:hidden;margin-top:4px;border:1px solid var(--line)}
+.fill{height:100%;width:0;border-radius:7px;transition:width .5s ease}
+.fill.blood{background:linear-gradient(90deg,var(--blood),var(--blood2))}
+.fill.js{background:var(--js)}
+.fill.nat{background:#7aa2ff}
+.sw{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:baseline}
+.sw.blood{background:var(--blood2)}.sw.js{background:var(--js)}.sw.nat{background:#7aa2ff}
+.verdict{margin-top:12px;padding:10px 12px;border-radius:12px;background:var(--card2);font-size:16px;font-weight:700;text-align:center}
+.verdict small{display:block;font-weight:400;color:var(--mut);font-size:12px;margin-top:3px}
+.runs{font-size:12px;color:var(--mut);margin-top:8px;font-variant-numeric:tabular-nums}
+.check{font-size:12px;margin-top:6px}
+.check.ok{color:var(--ok)}.check.bad{color:var(--warn)}
+table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
+th,td{padding:7px 4px;border-bottom:1px solid var(--line);text-align:right}
+th:first-child,td:first-child{text-align:left}
+th{color:var(--mut);font-weight:600}
+h3{font-size:16px;margin:0 0 8px}
+.note{font-size:13px;color:var(--mut)}
+.note b{color:var(--txt)}
+ul{padding-left:18px;margin:6px 0}
+li{margin:5px 0}
+.pill{display:inline-block;font-size:11px;padding:2px 8px;border-radius:999px;border:1px solid var(--line);color:var(--mut);margin-right:4px}
+.reported{display:grid;grid-template-columns:1fr auto;gap:4px 10px;font-size:13px}
+.reported div:nth-child(even){text-align:right;font-weight:700;color:var(--blood2)}
+details summary{cursor:pointer;font-weight:600;font-size:14px;min-height:32px}
+pre.src{font:11px/1.45 ui-monospace,Menlo,Consolas,monospace;overflow:auto;background:#0a0608;padding:8px;border-radius:10px;border:1px solid var(--line);color:#d8c8cc}
+.legend{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--mut);margin-top:8px}
+.err{color:var(--warn)}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <div><span class="pill">Blood 0.0.19 → WebAssembly</span><span class="pill">runs on this device</span></div>
+  <h1><span>Blood</span> speed test</h1>
+  <p class="sub">Blood compiled to WebAssembly races JavaScript on three computing jobs, timed live in your browser. Same algorithm, same input, same answer checked on both sides.</p>
+</header>
+
+<div class="card">
+  <button class="btn" id="run">▶ Run the race</button>
+  <div class="status" id="status">Loading Blood…</div>
+</div>
+
+<div class="tabs" role="tablist">
+  <button class="tab" role="tab" data-w="regex" aria-selected="true">Log search</button>
+  <button class="tab" role="tab" data-w="life" aria-selected="false">Game of Life</button>
+  <button class="tab" role="tab" data-w="mandel" aria-selected="false">Mandelbrot</button>
+</div>
+
+<section class="card wl" id="panel"></section>
+
+<section class="card" id="summaryCard" hidden>
+  <h3>Summary: measured on this device</h3>
+  <table id="summary"></table>
+  <p class="note" style="margin-top:8px">Speedup = JavaScript time ÷ Blood time. Above 1.00× means Blood was faster. Median of the timed runs.</p>
+</section>
+
+<section class="card">
+  <h3>What Blood's website reports <span class="pill">not measured here</span></h3>
+  <p class="note">These are native (not browser) benchmarks published on <b>blood-lang.org</b>, against specialist native tools:</p>
+  <div class="reported">
+    <div>50 MB log, regex search, vs ripgrep 14</div><div>2.37× faster</div>
+    <div>Source code, word search, vs ripgrep</div><div>2.09× faster</div>
+    <div>Filtering a 15 MB JSON file, vs jq</div><div>15× faster</div>
+    <div>gsoc JSON stream, vs simdjson</div><div>1.42× faster</div>
+  </div>
+  <p class="note" style="margin-top:8px">This page does <b>not</b> reproduce those tests. It compares Blood's WebAssembly build with JavaScript inside a browser engine, which is a different contest: the browser compiles both to machine code, and JavaScript engines are extremely well optimized.</p>
+</section>
+
+<section class="card">
+  <h3>How this is measured</h3>
+  <ul class="note">
+    <li>Each job is warmed up once per side (so both compilers have optimized it), then timed several times. The median time is shown.</li>
+    <li>Only the computation is timed. Drawing the picture and copying results happen outside the timer. Blood's time includes the cost of calling into WebAssembly, which is tiny.</li>
+    <li>Both sides run the same hand-written algorithm on the same data. The results are compared afterwards (match positions, checksums, pixel data) and the page tells you if they differ.</li>
+    <li>For the log search, a third bar shows JavaScript's built-in regular expressions (<code>RegExp</code>), the browser's own highly tuned matcher. The Blood and plain-JavaScript versions are hand-written matchers for this one pattern.</li>
+    <li>Numbers vary between runs and devices. Phones may slow down when warm or on battery saver.</li>
+  </ul>
+  <details><summary>Show the Blood source code</summary><pre class="src" id="src">fn put(mut buf: [u8], at: u64, text: str) -&gt; u64 {
+    let t: [u8] = text
+    let k: u64 = 0
+    while k &lt; t.len() &amp;&amp; at + k &lt; buf.len() {
+        buf[at + k] = t[k]
+        k += 1
+    }
+    at + k
+}
+
+namespace speed
+
+// xorshift64 step (wrapping arithmetic).
+@overflow(wrap)
+fn xs(s: u64) -&gt; u64 {
+    let a = s ^ (s &lt;&lt; 13u64)
+    let b = a ^ (a &gt;&gt; 7u64)
+    b ^ (b &lt;&lt; 17u64)
+}
+
+// Fills out with a deterministic server-style log; returns the line count.
+pub fn gen_log(mut out: [u8], seed: u64) -&gt; u64 {
+    let levels = [&quot;INFO &quot;, &quot;DEBUG&quot;, &quot;WARN &quot;, &quot;ERROR&quot;]
+    let methods = [&quot;GET&quot;, &quot;POST&quot;, &quot;PUT&quot;, &quot;DELETE&quot;]
+    let paths = [&quot;/api/users&quot;, &quot;/api/orders&quot;, &quot;/health&quot;, &quot;/static/app.js&quot;, &quot;/login&quot;, &quot;/api/cart/items&quot;]
+    let n = out.len()
+    let s: u64 = seed | 1u64
+    let i: u64 = 0
+    let lines: u64 = 0
+    while i &lt; n {
+        s = xs(s)
+        let r = s
+        // timestamp 2026-12-22T10:MM:SS.mmm
+        i = put(mut out, i, &quot;2026-12-22T&quot;)
+        let hh = 10u64 + (r % 12u64)
+        let mm = (r &gt;&gt; 8u64) % 60u64
+        let ss = (r &gt;&gt; 16u64) % 60u64
+        let ms = (r &gt;&gt; 24u64) % 1000u64
+        // write digits manually
+        if i + 1 &lt; n { out[i] = (48u64 + hh / 10u64).to_u8(); out[i + 1] = (48u64 + hh % 10u64).to_u8() }
+        i += 2
+        if i &lt; n { out[i] = 58 }
+        i += 1
+        if i + 1 &lt; n { out[i] = (48u64 + mm / 10u64).to_u8(); out[i + 1] = (48u64 + mm % 10u64).to_u8() }
+        i += 2
+        if i &lt; n { out[i] = 58 }
+        i += 1
+        if i + 1 &lt; n { out[i] = (48u64 + ss / 10u64).to_u8(); out[i + 1] = (48u64 + ss % 10u64).to_u8() }
+        i += 2
+        if i &lt; n { out[i] = 46 }
+        i += 1
+        if i + 2 &lt; n {
+            out[i] = (48u64 + ms / 100u64).to_u8()
+            out[i + 1] = (48u64 + (ms / 10u64) % 10u64).to_u8()
+            out[i + 2] = (48u64 + ms % 10u64).to_u8()
+        }
+        i += 3
+        i = put(mut out, i, &quot; &quot;)
+        let lv = (r &gt;&gt; 36u64) % 20u64
+        let li = if lv &lt; 10u64 { 0u64 } else { if lv &lt; 16u64 { 1u64 } else { if lv &lt; 19u64 { 2u64 } else { 3u64 } } }
+        i = put(mut out, i, &quot; &quot;)
+        i = put(mut out, i, levels[li])
+        i = put(mut out, i, &quot; &quot;)
+        i = put(mut out, i, methods[(r &gt;&gt; 42u64) % 4u64])
+        i = put(mut out, i, &quot; &quot;)
+        i = put(mut out, i, paths[(r &gt;&gt; 45u64) % 6u64])
+        i = put(mut out, i, &quot; status=&quot;)
+        let st = if li == 3u64 { 500u64 } else { if li == 2u64 { 404u64 } else { 200u64 } }
+        if i + 2 &lt; n {
+            out[i] = (48u64 + st / 100u64).to_u8()
+            out[i + 1] = (48u64 + (st / 10u64) % 10u64).to_u8()
+            out[i + 2] = (48u64 + st % 10u64).to_u8()
+        }
+        i += 3
+        i = put(mut out, i, &quot; user=&quot;)
+        let u = (r &gt;&gt; 50u64) % 100000u64
+        let d: u64 = 0
+        let div: u64 = 10000
+        while d &lt; 5u64 {
+            if i &lt; n { out[i] = (48u64 + (u / div) % 10u64).to_u8() }
+            i += 1
+            div = div / 10u64
+            d += 1
+        }
+        i = put(mut out, i, &quot; ip=10.&quot;)
+        let a1 = (r &gt;&gt; 3u64) % 256u64
+        let a2 = (r &gt;&gt; 20u64) % 256u64
+        let a3 = (r &gt;&gt; 30u64) % 256u64
+        let pi: u64 = 0
+        for part in [a1, a2, a3] {
+            let hundreds = part / 100u64
+            if hundreds &gt; 0u64 {
+                if i &lt; n { out[i] = (48u64 + hundreds).to_u8() }
+                i += 1
+            }
+            if hundreds &gt; 0u64 || part / 10u64 &gt;= 10u64 {
+                if i &lt; n { out[i] = (48u64 + (part / 10u64) % 10u64).to_u8() }
+                i += 1
+            }
+            if i &lt; n { out[i] = (48u64 + part % 10u64).to_u8() }
+            i += 1
+            if i &lt; n { out[i] = if pi == 2u64 { 32 } else { 46 } }
+            i += 1
+            pi += 1
+        }
+        i = put(mut out, i, &quot;dur=&quot;)
+        let dur = (r &gt;&gt; 11u64) % 9000u64 + 1u64
+        let tmp: [u8; 8] = [0, 0, 0, 0, 0, 0, 0, 0]
+        let tl: u64 = 0
+        let dv = dur
+        while dv &gt; 0u64 {
+            tmp[tl] = (48u64 + dv % 10u64).to_u8()
+            dv = dv / 10u64
+            tl += 1
+        }
+        if tl == 0u64 { tmp[0] = 48; tl = 1 }
+        let q = tl
+        while q &gt; 0u64 {
+            q -= 1
+            if i &lt; n { out[i] = tmp[q] }
+            i += 1
+        }
+        i = put(mut out, i, &quot;ms\n&quot;)
+        lines += 1
+    }
+    lines
+}
+
+@export(&quot;gen_log&quot;) pub fn export_gen_log(mut out: [u8], seed: u32) -&gt; u32 {
+    gen_log(mut out, seed.to_u64()).to_u32()
+}
+
+// ---------------------------------------------------------------- regex
+// Hand-written matcher for the pattern
+//   ERROR .* user=1[0-9]{3} .* dur=[0-9]{4}ms
+// Semantics: find the leftmost match start, then the end of the leftmost-longest
+// match from that start (greedy .* never crosses a &#x27;\n&#x27;). Returns (start &lt;&lt; 32) | end,
+// or u64.MAX when there is no match. JS port in the page mirrors this exactly.
+
+fn is_digit(c: u8) -&gt; bool {
+    c &gt;= 48 &amp;&amp; c &lt;= 57
+}
+
+// From `a`, skip forward over non-newline bytes until `pred_byte` starts a match of
+// the tail; returns the position or n (no match).
+fn find_user(data: [u8], from: u64, line_end: u64) -&gt; u64 {
+    let j = from
+    while j + 9u64 &lt;= line_end {
+        if data[j] == 117 &amp;&amp; data[j + 1u64] == 115 &amp;&amp; data[j + 2u64] == 101 &amp;&amp; data[j + 3u64] == 114 &amp;&amp; data[j + 4u64] == 61 &amp;&amp; data[j + 5u64] == 49 &amp;&amp; is_digit(data[j + 6u64]) &amp;&amp; is_digit(data[j + 7u64]) &amp;&amp; is_digit(data[j + 8u64]) {
+            return j
+        }
+        j += 1
+    }
+    data.len()
+}
+
+fn find_dur(data: [u8], from: u64, line_end: u64) -&gt; u64 {
+    let j = from
+    while j + 10u64 &lt;= line_end {
+        if data[j] == 100 &amp;&amp; data[j + 1u64] == 117 &amp;&amp; data[j + 2u64] == 114 &amp;&amp; data[j + 3u64] == 61 &amp;&amp; is_digit(data[j + 4u64]) &amp;&amp; is_digit(data[j + 5u64]) &amp;&amp; is_digit(data[j + 6u64]) &amp;&amp; is_digit(data[j + 7u64]) &amp;&amp; data[j + 8u64] == 109 &amp;&amp; data[j + 9u64] == 115 {
+            return j
+        }
+        j += 1
+    }
+    data.len()
+}
+
+fn line_end_of(data: [u8], from: u64) -&gt; u64 {
+    let j = from
+    while j &lt; data.len() &amp;&amp; data[j] != 10 {
+        j += 1
+    }
+    j
+}
+
+// Try to match at position i. Returns match end, or n+1 if no match.
+fn match_at(data: [u8], i: u64) -&gt; u64 {
+    let n = data.len()
+    if i + 5u64 &gt; n { return n + 1u64 }
+    if data[i] != 69 || data[i + 1u64] != 82 || data[i + 2u64] != 82 || data[i + 3u64] != 79 || data[i + 4u64] != 82 { return n + 1u64 }
+    let le = line_end_of(data, i + 5u64)
+    let u = find_user(data, i + 5u64, le)
+    if u &gt;= n { return n + 1u64 }
+    let d = find_dur(data, u + 9u64, le)
+    if d &gt;= n { return n + 1u64 }
+    d + 10u64
+}
+
+// Finds next &quot;ERROR&quot; at or after `from` using first-byte skipping.
+fn next_error(data: [u8], from: u64) -&gt; u64 {
+    let n = data.len()
+    let i = from
+    while i + 5u64 &lt;= n {
+        if data[i] == 69 &amp;&amp; data[i + 1u64] == 82 &amp;&amp; data[i + 2u64] == 82 &amp;&amp; data[i + 3u64] == 79 &amp;&amp; data[i + 4u64] == 82 {
+            return i
+        }
+        i += 1
+    }
+    n
+}
+
+priv fn regex_find(data: [u8], from: u64) -&gt; u64 {
+    let n = data.len()
+    let i = next_error(data, from)
+    while i &lt; n {
+        let e = match_at(data, i)
+        if e &lt;= n { return (i &lt;&lt; 32u64) | e }
+        i = next_error(data, i + 1u64)
+    }
+    std.u64.MAX
+}
+
+// Counts non-overlapping matches. Writes match starts (u32) into `starts` and returns count.
+pub fn regex_count(data: [u8], mut starts: [u32]) -&gt; u64 {
+    let n = data.len()
+    let count: u64 = 0
+    let i = next_error(data, 0)
+    while i &lt; n {
+        let e = match_at(data, i)
+        if e &lt;= n {
+            if count &lt; starts.len() { starts[count] = i.to_u32() }
+            count += 1
+            i = next_error(data, if e &gt; i { e } else { i + 1u64 })
+        } else {
+            i = next_error(data, i + 1u64)
+        }
+    }
+    count
+}
+
+@export(&quot;regex_count&quot;) pub fn export_regex_count(data: [u8], mut starts: [u32]) -&gt; u32 {
+    regex_count(data, mut starts).to_u32()
+}
+
+// ---------------------------------------------------------------- mandelbrot
+// Escape-time Mandelbrot, f64. Writes one byte per pixel (iteration count, capped at 255)
+// into out (w*h bytes). Returns a checksum (sum of iteration counts).
+pub fn mandel(mut out: [u8], w: u64, h: u64, max_iter: u64) -&gt; u64 {
+    let sum: u64 = 0
+    let py: u64 = 0
+    while py &lt; h {
+        let ci = (py.to_f64() / h.to_f64()) * 2.5 - 1.25
+        let px: u64 = 0
+        while px &lt; w {
+            let cr = (px.to_f64() / w.to_f64()) * 3.0 - 2.1
+            let zr: f64 = 0.0
+            let zi: f64 = 0.0
+            let it: u64 = 0
+            while it &lt; max_iter &amp;&amp; zr * zr + zi * zi &lt;= 4.0 {
+                let t = zr * zr - zi * zi + cr
+                zi = 2.0 * zr * zi + ci
+                zr = t
+                it += 1
+            }
+            let idx = py * w + px
+            if idx &lt; out.len() { out[idx] = (if it &gt; 255u64 { 255u64 } else { it }).to_u8() }
+            sum += it
+            px += 1
+        }
+        py += 1
+    }
+    sum
+}
+
+@export(&quot;mandel&quot;) pub fn export_mandel(mut out: [u8], w: u32, h: u32, max_iter: u32) -&gt; u32 {
+    mandel(mut out, w.to_u64(), h.to_u64(), max_iter.to_u64()).to_u32()
+}
+
+// ---------------------------------------------------------------- primes
+// Sieve of Eratosthenes up to n (inclusive). `flags` must hold n+1 bytes.
+// Returns the number of primes &lt;= n.
+pub fn sieve(mut flags: [u8], n: u64) -&gt; u64 {
+    let i: u64 = 0
+    while i &lt;= n &amp;&amp; i &lt; flags.len() {
+        flags[i] = 1
+        i += 1
+    }
+    if n &gt;= 0u64 &amp;&amp; flags.len() &gt; 0u64 { flags[0] = 0 }
+    if n &gt;= 1u64 &amp;&amp; flags.len() &gt; 1u64 { flags[1] = 0 }
+    let p: u64 = 2
+    while p * p &lt;= n {
+        if flags[p] == 1 {
+            let m = p * p
+            while m &lt;= n {
+                flags[m] = 0
+                m += p
+            }
+        }
+        p += 1
+    }
+    let count: u64 = 0
+    let k: u64 = 2
+    while k &lt;= n {
+        if flags[k] == 1 { count += 1 }
+        k += 1
+    }
+    count
+}
+
+@export(&quot;sieve&quot;) pub fn export_sieve(mut flags: [u8], n: u32) -&gt; u32 {
+    sieve(mut flags, n.to_u64()).to_u32()
+}
+
+// ---------------------------------------------------------------- tests
+test &quot;xorshift is deterministic&quot; {
+    assert xs(1) == xs(1)
+    assert xs(1) != 1
+}
+
+test &quot;log lines look right&quot; {
+    let buf: Vec&lt;u8&gt; = Vec.with_capacity&lt;u8&gt;(400)
+    let k: u64 = 0
+    while k &lt; 400u64 { buf.push(0); k += 1 }
+    let lines = gen_log(mut buf, 12345)
+    assert lines &gt; 3u64
+    let s = std.text.from_utf8_slice(buf.view_of()) ?? &quot;&quot;
+    assert s.starts_with(&quot;2026-12-22T&quot;)
+    assert s.contains(&quot; status=&quot;)
+    assert s.contains(&quot; user=&quot;)
+    assert s.contains(&quot; ip=10.&quot;)
+    assert s.contains(&quot;dur=&quot;)
+}
+
+priv fn bytes_of(s: str) -&gt; Vec&lt;u8&gt; {
+    std.bytes.of_str(s)
+}
+
+test &quot;regex finds a full match&quot; {
+    let d = bytes_of(&quot;INFO ok\nERROR POST /x status=500 user=14148 ip=10.3 dur=1972ms\nINFO\n&quot;)
+    let r = regex_find(d.view_of(), 0)
+    assert r != std.u64.MAX
+    assert (r &gt;&gt; 32u64) == 8u64
+    assert (r &amp; 4294967295u64) == 62u64
+}
+
+test &quot;regex rejects short duration and wrong user&quot; {
+    let a = bytes_of(&quot;ERROR x user=14148 dur=41ms\n&quot;)
+    assert regex_find(a.view_of(), 0) == std.u64.MAX
+    let b = bytes_of(&quot;ERROR x user=04148 dur=4100ms\n&quot;)
+    assert regex_find(b.view_of(), 0) == std.u64.MAX
+    let c = bytes_of(&quot;ERROR x user=14148\n dur=4100ms\n&quot;)
+    assert regex_find(c.view_of(), 0) == std.u64.MAX
+}
+
+test &quot;regex counts several matches&quot; {
+    let d = bytes_of(&quot;ERROR user=1000 dur=1000ms\nERROR user=2000 dur=9999ms\nERROR user=1999 dur=5555ms\n&quot;)
+    let starts: Vec&lt;u32&gt; = [0, 0, 0, 0]
+    assert regex_count(d.view_of(), mut starts) == 2u64
+    assert starts[0] == 0
+    assert starts[1] == 54
+}
+
+test &quot;mandelbrot checksum is stable&quot; {
+    let out: Vec&lt;u8&gt; = Vec.with_capacity&lt;u8&gt;(64 * 64)
+    let k: u64 = 0
+    while k &lt; 4096u64 { out.push(0); k += 1 }
+    let s1 = mandel(mut out, 64, 64, 100)
+    let s2 = mandel(mut out, 64, 64, 100)
+    assert s1 == s2
+    assert s1 &gt; 0u64
+}
+
+test &quot;sieve counts primes&quot; {
+    let f: Vec&lt;u8&gt; = Vec.with_capacity&lt;u8&gt;(1001)
+    let k: u64 = 0
+    while k &lt;= 1000u64 { f.push(0); k += 1 }
+    assert sieve(mut f, 1000) == 168u64
+    assert sieve(mut f, 10) == 4u64
+}
+
+pub fn main() -&gt; u8 {
+    0
+}
+
+@export(&quot;life&quot;) pub fn life(mut a: [u8], mut b: [u8], w: u32, h: u32, steps: u32) -&gt; u32 {
+    let ww = w.to_u64()
+    let hh = h.to_u64()
+    let s: u32 = 0
+    while s &lt; steps {
+        let y: u64 = 0
+        while y &lt; hh {
+            let x: u64 = 0
+            while x &lt; ww {
+                let cnt: u64 = 0
+                let dy: u64 = 0
+                while dy &lt; 3u64 {
+                    let dx: u64 = 0
+                    while dx &lt; 3u64 {
+                        if dy != 1u64 || dx != 1u64 {
+                            let yy = (y + hh + dy - 1u64) % hh
+                            let xx = (x + ww + dx - 1u64) % ww
+                            cnt += a[yy * ww + xx].to_u64()
+                        }
+                        dx += 1
+                    }
+                    dy += 1
+                }
+                let alive = a[y * ww + x] == 1
+                b[y * ww + x] = if cnt == 3u64 || (alive &amp;&amp; cnt == 2u64) { 1 } else { 0 }
+                x += 1
+            }
+            y += 1
+        }
+        let i: u64 = 0
+        while i &lt; ww * hh {
+            a[i] = b[i]
+            i += 1
+        }
+        s += 1
+    }
+    let pop: u64 = 0
+    let i: u64 = 0
+    while i &lt; ww * hh {
+        pop += a[i].to_u64()
+        i += 1
+    }
+    pop.to_u32()
+}
+
+
+test &quot;life blinker oscillates&quot; {
+    let a: Vec&lt;u8&gt; = []
+    let b: Vec&lt;u8&gt; = []
+    let q: u64 = 0
+    while q &lt; 25u64 { a.push(0); b.push(0); q += 1 }
+    a[11] = 1
+    a[12] = 1
+    a[13] = 1
+    let pop = life(mut a, mut b, 5, 5, 1)
+    assert pop == 3
+    assert a[7] == 1 &amp;&amp; a[12] == 1 &amp;&amp; a[17] == 1
+    let pop2 = life(mut a, mut b, 5, 5, 1)
+    assert pop2 == 3
+    assert a[11] == 1 &amp;&amp; a[12] == 1 &amp;&amp; a[13] == 1
+}
+</pre></details>
+</section>
+</div>
+
+<script id="wasm-b64" type="text/plain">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AoSHwIAAQQAgBDYCiIfAgABBACAFQX9qNgKMh8CAAAALvAIBAX9B/IDAgAAgAacgAUICVBshAgJAAkACQAJAAkACQAJAAkACQAJAAkACQAJAAkACQAJAAkACQAJAAkACQAJAIABB/wBxQX9qDhUBAgMEBQYHCAkKCwwNDg8QERITFBUACxCJgICAAAALIAIQjICAgAAACyACEI2AgIAAAAsgAhCOgICAAAALIAIQj4CAgAAACyACEJCAgIAAAAsgAhCRgICAAAALIAIQkoCAgAAACyACEJOAgIAAAAsgAhCUgICAAAALIAIQlYCAgAAACyACEJaAgIAAAAsgAhCXgICAAAALIAIQmICAgAAACyACEJmAgIAAAAsgAhCagICAAAALIAIQm4CAgAAACyACEJyAgIAAAAsgAhCdgICAAAALIAIQg4CAgAAACyACEJ6AgIAAAAsgAhCfgICAAAALDQBBASAAEIqAgIAAAAsNAEECIAAQioCAgAAACw0AQQMgABCKgICAAAALDQBBBCAAEIqAgIAAAAsNAEEFIAAQioCAgAAACw0AQQYgABCKgICAAAALDQBBByAAEIqAgIAAAAsNAEEIIAAQioCAgAAACw0AQQkgABCKgICAAAALDQBBCiAAEIqAgIAAAAsNAEELIAAQioCAgAAACw0AQQwgABCKgICAAAALDQBBDSAAEIqAgIAAAAsNAEEOIAAQioCAgAAACw0AQQ8gABCKgICAAAALDQBBECAAEIqAgIAAAAsNAEERIAAQioCAgAAACw0AQRIgABCKgICAAAALDQBBFCAAEIqAgIAAAAsNAEEVIAAQioCAgAAACy8AQQBBATYCgIfAgABBACABNgKEh8CAAEEAIAA2AoiHwIAAQQBBADYCjIfAgAAACy8AQQBBBDYCgIfAgABBACABNgKEh8CAAEEAIAA2AoiHwIAAQQBBADYCjIfAgAAACy8AQQBBCTYCgIfAgABBACABNgKEh8CAAEEAIAA2AoiHwIAAQQBBADYCjIfAgAAAC1cBAX8CQANAQQAoAqCHwIAAIgFFDQEgASkDCCAAVA0BQQAgASgCADYCoIfAgAAgASgCECABKQMYIAEoAiARgICAgACAgICAAAwACwtBACAANwOYh8CAAAszAQF/AkBBACgCkIfAgAAiAEUNAEEAQgA3A5iHwIAAQQBBADYCkIfAgAAgABCCgICAAAsLKQAgAEEAKAKoh8CAADYCACAAIAE2AiAgACACNwMYQQAgADYCqIfAgAALEABBACAAKAIANgKoh8CAAAvYLgYCfwJ+C38LfgF/B34jgICAgABBwANrIgMkgICAgAAgA0EIakEAKAKQh8CAACIERUEAKQOYh8CAACIFEKWAgIAAIANCADcDAAJAQQAtAJSBwIAAQQFxRQ0AIANBACkDsIPAgAAiBjcDACAGUA0AQQBCADcDsIPAgAALAkACQCABQQBIDQAgAK0gAa0iBnxCgICAgBBaDQACQAJAIAANACABDQELIANCADcDuAMgA0IFNwOwAyADQQA2AqwDIANB0oDAgAA2AqgDIANCADcDoAMgA0IFNwOYAyADQQA2ApQDIANB9IDAgAA2ApADIANCADcDiAMgA0IFNwOAAyADQQA2AvwCIANB2IDAgAA2AvgCIANCADcD8AIgA0IFNwPoAiADQQA2AuQCIANB7oDAgAA2AuACIANCADcD2AIgA0IGNwPQAiADQQA2AswCIANB3oDAgAA2AsgCIANCADcDwAIgA0IDNwO4AiADQQA2ArQCIANBxYDAgAA2ArACIANCADcDqAIgA0IENwOgAiADQQA2ApwCIANByYDAgAA2ApgCIANCADcDkAIgA0IDNwOIAiADQQA2AoQCIANBzoDAgAA2AoACIANCADcD+AEgA0IPNwPwASADQQA2AuwBIANBl4DAgAA2AugBIANCADcD4AEgA0IGNwPYASADQQA2AtQBIANBtoDAgAA2AtABIANCADcDyAEgA0IONwPAASADQQA2ArwBIANBp4DAgAA2ArgBIANCADcDsAEgA0IHNwOoASADQQA2AqQBIANBvYDAgAA2AqABIANCADcDmAEgA0ILNwOQASADQQA2AowBIANBi4DAgAA2AogBIANCADcDgAEgA0IKNwN4IANBADYCdCADQYCAwIAANgJwQQAhBwJAAkACQCABRQ0AIABBCmohCCAAQQlqIQkgAEEIaiEKIABBB2ohCyAAQQZqIQwgAEEFaiENIABBBGohDiAAQQNqIQ8gAEECaiEQIABBAWohESACQQFyrSESIANB6ABqQQFqIQJCACETQgAhFANAQgAhFQJAIAYgE1gNAEIAIAYgE30iFiAWIAZWGyEWIAAgE6ciAWpBMjoAAEIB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AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA</script>
+<script>
+"use strict";
+/* ======================= JavaScript ports of the Blood kernels ======================= */
+const JS = {
+  genLog(out, seed) {
+    const levels = ["INFO ", "DEBUG", "WARN ", "ERROR"];
+    const methods = ["GET", "POST", "PUT", "DELETE"];
+    const paths = ["/api/users", "/api/orders", "/health", "/static/app.js", "/login", "/api/cart/items"];
+    const n = out.length;
+    let s = BigInt(seed) | 1n;
+    const M = (1n << 64n) - 1n;
+    const xs = (v) => { const a = (v ^ (v << 13n)) & M; const b = a ^ (a >> 7n); return (b ^ (b << 17n)) & M; };
+    let i = 0, lines = 0;
+    const put = (at, t) => { for (let k = 0; k < t.length; k++) if (at + k < n) out[at + k] = t.charCodeAt(k); return at + t.length; };
+    const set = (at, v) => { if (at < n) out[at] = v; };
+    while (i < n) {
+      s = xs(s); const r = s;
+      i = put(i, "2026-12-22T");
+      const hh = 10 + Number(r % 12n), mm = Number((r >> 8n) % 60n), ss = Number((r >> 16n) % 60n), ms = Number((r >> 24n) % 1000n);
+      set(i, 48 + Math.floor(hh / 10)); set(i + 1, 48 + hh % 10); i += 2;
+      set(i, 58); i += 1;
+      set(i, 48 + Math.floor(mm / 10)); set(i + 1, 48 + mm % 10); i += 2;
+      set(i, 58); i += 1;
+      set(i, 48 + Math.floor(ss / 10)); set(i + 1, 48 + ss % 10); i += 2;
+      set(i, 46); i += 1;
+      set(i, 48 + Math.floor(ms / 100)); set(i + 1, 48 + Math.floor(ms / 10) % 10); set(i + 2, 48 + ms % 10); i += 3;
+      i = put(i, " ");
+      const lv = Number((r >> 36n) % 20n);
+      const li = lv < 10 ? 0 : lv < 16 ? 1 : lv < 19 ? 2 : 3;
+      i = put(i, " "); i = put(i, levels[li]); i = put(i, " ");
+      i = put(i, methods[Number((r >> 42n) % 4n)]); i = put(i, " ");
+      i = put(i, paths[Number((r >> 45n) % 6n)]); i = put(i, " status=");
+      const st = li === 3 ? 500 : li === 2 ? 404 : 200;
+      set(i, 48 + Math.floor(st / 100)); set(i + 1, 48 + Math.floor(st / 10) % 10); set(i + 2, 48 + st % 10); i += 3;
+      i = put(i, " user=");
+      const u = Number((r >> 50n) % 100000n);
+      let div = 10000;
+      for (let d = 0; d < 5; d++) { set(i, 48 + Math.floor(u / div) % 10); i += 1; div = Math.floor(div / 10); }
+      i = put(i, " ip=10.");
+      const parts = [Number((r >> 3n) % 256n), Number((r >> 20n) % 256n), Number((r >> 30n) % 256n)];
+      for (let pi = 0; pi < 3; pi++) {
+        const part = parts[pi];
+        const h = Math.floor(part / 100);
+        if (h > 0) { set(i, 48 + h); i += 1; }
+        if (h > 0 || Math.floor(part / 10) >= 10) { set(i, 48 + Math.floor(part / 10) % 10); i += 1; }
+        set(i, 48 + part % 10); i += 1;
+        set(i, pi === 2 ? 32 : 46); i += 1;
+      }
+      i = put(i, "dur=");
+      let dur = Number((r >> 11n) % 9000n) + 1;
+      const tmp = [];
+      while (dur > 0) { tmp.push(48 + dur % 10); dur = Math.floor(dur / 10); }
+      if (tmp.length === 0) tmp.push(48);
+      for (let q = tmp.length - 1; q >= 0; q--) { set(i, tmp[q]); i += 1; }
+      i = put(i, "ms\n");
+      lines++;
+    }
+    return lines;
+  },
+  regexCount(d, starts) {
+    const n = d.length;
+    const isDigit = (c) => c >= 48 && c <= 57;
+    const lineEndOf = (from) => { let j = from; while (j < n && d[j] !== 10) j++; return j; };
+    const findUser = (from, le) => {
+      let j = from;
+      while (j + 9 <= le) {
+        if (d[j] === 117 && d[j+1] === 115 && d[j+2] === 101 && d[j+3] === 114 && d[j+4] === 61 && d[j+5] === 49 && isDigit(d[j+6]) && isDigit(d[j+7]) && isDigit(d[j+8])) return j;
+        j++;
+      }
+      return n;
+    };
+    const findDur = (from, le) => {
+      let j = from;
+      while (j + 10 <= le) {
+        if (d[j] === 100 && d[j+1] === 117 && d[j+2] === 114 && d[j+3] === 61 && isDigit(d[j+4]) && isDigit(d[j+5]) && isDigit(d[j+6]) && isDigit(d[j+7]) && d[j+8] === 109 && d[j+9] === 115) return j;
+        j++;
+      }
+      return n;
+    };
+    const matchAt = (i) => {
+      if (i + 5 > n) return n + 1;
+      if (d[i] !== 69 || d[i+1] !== 82 || d[i+2] !== 82 || d[i+3] !== 79 || d[i+4] !== 82) return n + 1;
+      const le = lineEndOf(i + 5);
+      const u = findUser(i + 5, le);
+      if (u >= n) return n + 1;
+      const dd = findDur(u + 9, le);
+      if (dd >= n) return n + 1;
+      return dd + 10;
+    };
+    const nextError = (from) => {
+      let i = from;
+      while (i + 5 <= n) {
+        if (d[i] === 69 && d[i+1] === 82 && d[i+2] === 82 && d[i+3] === 79 && d[i+4] === 82) return i;
+        i++;
+      }
+      return n;
+    };
+    let count = 0; let i = nextError(0);
+    while (i < n) {
+      const e = matchAt(i);
+      if (e <= n) { if (count < starts.length) starts[count] = i; count++; i = nextError(e > i ? e : i + 1); }
+      else i = nextError(i + 1);
+    }
+    return count;
+  },
+  nativeRegex(text) {
+    const re = /ERROR [^\n]* user=1[0-9]{3}[^\n]* dur=[0-9]{4}ms/g;
+    let count = 0, m; const starts = [];
+    while ((m = re.exec(text)) !== null) { if (starts.length < 100000) starts.push(m.index); count++; }
+    return { count, starts };
+  },
+  mandel(out, w, h, maxIter) {
+    let sum = 0;
+    for (let py = 0; py < h; py++) {
+      const ci = (py / h) * 2.5 - 1.25;
+      for (let px = 0; px < w; px++) {
+        const cr = (px / w) * 3.0 - 2.1;
+        let zr = 0, zi = 0, it = 0;
+        while (it < maxIter && zr * zr + zi * zi <= 4.0) {
+          const t = zr * zr - zi * zi + cr;
+          zi = 2.0 * zr * zi + ci;
+          zr = t;
+          it++;
+        }
+        const idx = py * w + px;
+        if (idx < out.length) out[idx] = it > 255 ? 255 : it;
+        sum += it;
+      }
+    }
+    return sum;
+  },
+  life(a, b, w, h, steps) {
+    for (let s = 0; s < steps; s++) {
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        let cnt = 0;
+        for (let dy = 0; dy < 3; dy++) for (let dx = 0; dx < 3; dx++) if (dy !== 1 || dx !== 1) { const yy = (y + h + dy - 1) % h, xx = (x + w + dx - 1) % w; cnt += a[yy*w+xx]; }
+        const alive = a[y*w+x] === 1; b[y*w+x] = (cnt === 3 || (alive && cnt === 2)) ? 1 : 0;
+      }
+      a.set(b);
+    }
+    let pop = 0; for (let i = 0; i < w*h; i++) pop += a[i]; return pop;
+  }
+};
+
+/* ======================= Blood wasm ======================= */
+let B = null; // exports
+async function loadBlood() {
+  const b64 = document.getElementById("wasm-b64").textContent.trim();
+  const bin = atob(b64); const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const mod = await WebAssembly.compile(bytes);
+  const inst = await WebAssembly.instantiate(mod, {});
+  B = inst.exports;
+  if (B.__wasm_call_ctors) B.__wasm_call_ctors();
+}
+const mem8 = () => new Uint8Array(B.memory.buffer);
+
+/* ======================= config ======================= */
+const LOG_BYTES = 8 * 1024 * 1024;
+const LIFE_W = 512, LIFE_H = 512, LIFE_STEPS = 150;
+const MAN_W = 640, MAN_H = 640, MAN_ITER = 400;
+const RUNS = 5;
+
+const $ = (id) => document.getElementById(id);
+const status = (s) => { $("status").textContent = s; };
+const nextFrame = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+const median = (a) => { const s = [...a].sort((x, y) => x - y); const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m-1] + s[m]) / 2; };
+const fmt = (ms) => ms >= 1000 ? (ms / 1000).toFixed(2) + " s" : ms >= 100 ? ms.toFixed(0) + " ms" : ms.toFixed(1) + " ms";
+
+async function timeRuns(fn, runs) {
+  fn(); // warmup
+  await nextFrame();
+  const ts = [];
+  for (let i = 0; i < runs; i++) { const t = performance.now(); fn(); ts.push(performance.now() - t); await nextFrame(); }
+  return ts;
+}
+
+/* ======================= state ======================= */
+const results = {};
+let current = "regex";
+let logPtr = 0, logStartsPtr = 0, logCopy = null, logText = null;
+let lifeA = 0, lifeB = 0, lifeInit = null, lifeBloodOut = null, lifeJsOut = null;
+let manPtr = 0, manBloodOut = null, manJsOut = null;
+
+function setupBuffers() {
+  logPtr = B.blood_alloc(LOG_BYTES, 16) >>> 0;
+  B.gen_log(logPtr, LOG_BYTES, 12345);
+  logCopy = mem8().slice(logPtr, logPtr + LOG_BYTES);
+  logText = new TextDecoder("latin1").decode(logCopy);
+  logStartsPtr = B.blood_alloc(200000 * 4, 16) >>> 0;
+  lifeA = B.blood_alloc(LIFE_W * LIFE_H, 16) >>> 0;
+  lifeB = B.blood_alloc(LIFE_W * LIFE_H, 16) >>> 0;
+  let seed = 20261222;
+  const rnd = () => { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return seed; };
+  lifeInit = new Uint8Array(LIFE_W * LIFE_H);
+  for (let i = 0; i < lifeInit.length; i++) lifeInit[i] = ((rnd() >>> 16) % 100) < 32 ? 1 : 0;
+  manPtr = B.blood_alloc(MAN_W * MAN_H, 16) >>> 0;
+}
+
+/* ======================= workloads ======================= */
+const W = {
+  regex: {
+    title: "Log search (regex-style pattern)",
+    desc: "Find every match of <code>ERROR .* user=1[0-9]{3} .* dur=[0-9]{4}ms</code> in an 8 MB generated server log (about 87,000 lines). Blood's site headline is also a regex search through a log.",
+    async run() {
+      const bs = new Uint32Array(200000), js_ = new Uint32Array(200000);
+      const bloodFn = () => B.regex_count(logPtr, LOG_BYTES, logStartsPtr, 200000);
+      const jsFn = () => JS.regexCount(logCopy, js_);
+      const natFn = () => JS.nativeRegex(logText).count;
+      status("Log search: warming up and timing Blood…");
+      const tb = await timeRuns(bloodFn, RUNS);
+      const bCount = bloodFn();
+      const bStarts = new Uint32Array(B.memory.buffer.slice(logStartsPtr, logStartsPtr + bCount * 4));
+      status("Log search: warming up and timing JavaScript…");
+      const tj = await timeRuns(jsFn, RUNS);
+      const jCount = jsFn();
+      status("Log search: timing JavaScript's built-in RegExp…");
+      const tn = await timeRuns(natFn, RUNS);
+      const nat = JS.nativeRegex(logText);
+      let same = bCount === jCount && bCount === nat.count;
+      for (let i = 0; same && i < bCount; i++) if (bStarts[i] !== js_[i] || bStarts[i] !== nat.starts[i]) same = false;
+      return { tb, tj, tn, same, detail: bCount.toLocaleString() + " matches", starts: bStarts };
+    }
+  },
+  life: {
+    title: "Conway's Game of Life",
+    desc: "Simulate " + LIFE_STEPS + " generations on a " + LIFE_W + "×" + LIFE_H + " grid that wraps at the edges, starting from the same random soup (32% alive).",
+    async run() {
+      const ja = new Uint8Array(LIFE_W * LIFE_H), jb = new Uint8Array(LIFE_W * LIFE_H);
+      const bloodFn = () => { mem8().set(lifeInit, lifeA); return B.life(lifeA, LIFE_W * LIFE_H, lifeB, LIFE_W * LIFE_H, LIFE_W, LIFE_H, LIFE_STEPS); };
+      const jsFn = () => { ja.set(lifeInit); return JS.life(ja, jb, LIFE_W, LIFE_H, LIFE_STEPS); };
+      status("Game of Life: warming up and timing Blood…");
+      const tb = await timeRuns(bloodFn, RUNS);
+      const pb = bloodFn();
+      lifeBloodOut = mem8().slice(lifeA, lifeA + LIFE_W * LIFE_H);
+      status("Game of Life: warming up and timing JavaScript…");
+      const tj = await timeRuns(jsFn, RUNS);
+      const pj = jsFn();
+      lifeJsOut = ja.slice();
+      let same = pb === pj;
+      for (let i = 0; same && i < lifeBloodOut.length; i++) if (lifeBloodOut[i] !== lifeJsOut[i]) same = false;
+      return { tb, tj, same, detail: pb.toLocaleString() + " cells alive at the end" };
+    }
+  },
+  mandel: {
+    title: "Mandelbrot fractal",
+    desc: "Compute a " + MAN_W + "×" + MAN_H + " Mandelbrot image with up to " + MAN_ITER + " iterations per pixel, in 64-bit floating point.",
+    async run() {
+      const jo = new Uint8Array(MAN_W * MAN_H);
+      const bloodFn = () => B.mandel(manPtr, MAN_W * MAN_H, MAN_W, MAN_H, MAN_ITER);
+      const jsFn = () => JS.mandel(jo, MAN_W, MAN_H, MAN_ITER);
+      status("Mandelbrot: warming up and timing Blood…");
+      const tb = await timeRuns(bloodFn, RUNS);
+      const sb = bloodFn();
+      manBloodOut = mem8().slice(manPtr, manPtr + MAN_W * MAN_H);
+      status("Mandelbrot: warming up and timing JavaScript…");
+      const tj = await timeRuns(jsFn, RUNS);
+      const sj = jsFn();
+      manJsOut = jo.slice();
+      let same = sb === sj;
+      for (let i = 0; same && i < manBloodOut.length; i++) if (manBloodOut[i] !== manJsOut[i]) same = false;
+      return { tb, tj, same, detail: "checksum " + sb.toLocaleString() };
+    }
+  }
+};
+
+/* ======================= drawing ======================= */
+function palette(it, maxIter) {
+  if (it >= maxIter) return [8, 4, 6];
+  const t = it / maxIter;
+  const r = Math.round(255 * Math.min(1, 0.25 + 1.6 * t));
+  const g = Math.round(255 * Math.pow(t, 1.6) * 0.55);
+  const b = Math.round(255 * Math.pow(t, 0.8) * 0.35 + 20 * (1 - t));
+  return [r, g, b];
+}
+function drawMandel(cv, data) {
+  cv.width = MAN_W; cv.height = MAN_H;
+  const ctx = cv.getContext("2d"); const img = ctx.createImageData(MAN_W, MAN_H);
+  for (let i = 0; i < data.length; i++) { const [r, g, b] = palette(data[i], MAN_ITER); img.data[i*4] = r; img.data[i*4+1] = g; img.data[i*4+2] = b; img.data[i*4+3] = 255; }
+  ctx.putImageData(img, 0, 0);
+}
+function drawLife(cv, data) {
+  cv.width = LIFE_W; cv.height = LIFE_H;
+  const ctx = cv.getContext("2d"); const img = ctx.createImageData(LIFE_W, LIFE_H);
+  for (let i = 0; i < data.length; i++) { const on = data[i]; img.data[i*4] = on ? 255 : 14; img.data[i*4+1] = on ? 70 : 8; img.data[i*4+2] = on ? 92 : 10; img.data[i*4+3] = 255; }
+  ctx.putImageData(img, 0, 0);
+}
+function esc(s) { return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
+function renderLog(starts) {
+  // show lines around the first few matches
+  const text = logText; let html = ""; let shown = 0;
+  for (let k = 0; k < starts.length && shown < 40; k++) {
+    const s = starts[k];
+    let ls = s; while (ls > 0 && text.charCodeAt(ls - 1) !== 10) ls--;
+    let le = s; while (le < text.length && text.charCodeAt(le) !== 10) le++;
+    const line = text.slice(ls, le);
+    const rel = s - ls;
+    const end = line.indexOf("ms", line.indexOf("dur=", rel)) + 2;
+    html += esc(line.slice(0, rel)) + "<mark>" + esc(line.slice(rel, end)) + "</mark>" + esc(line.slice(end)) + "\n";
+    shown++;
+  }
+  return html + "… " + (starts.length - shown).toLocaleString() + " more matches";
+}
+
+function ratioText(tb, tj) {
+  const r = tj / tb;
+  if (r >= 1.05) return { big: "Blood was " + r.toFixed(2) + "× faster than JavaScript", r };
+  if (r <= 0.95) return { big: "JavaScript was " + (1 / r).toFixed(2) + "× faster than Blood", r };
+  return { big: "About the same speed (" + r.toFixed(2) + "×)", r };
+}
+
+function barRow(cls, label, ms, max) {
+  const pct = ms == null ? 0 : Math.max(2, 100 * ms / max);
+  return '<div class="row"><div class="lab"><span><i class="sw ' + cls + '"></i><b>' + label + '</b></span><span class="t">' + (ms == null ? "—" : fmt(ms)) + '</span></div><div class="track"><div class="fill ' + cls + '" style="width:' + pct + '%"></div></div></div>';
+}
+
+function renderPanel() {
+  const w = W[current]; const r = results[current];
+  let html = '<h2>' + w.title + '</h2><p class="desc">' + w.desc + '</p>';
+  if (current === "regex") {
+    html += '<div class="logwrap" id="logview">' + (r ? renderLog(r.starts) : esc(logText ? logText.slice(0, 2500) : "")) + '</div>';
+    if (r) html += '<p class="note" style="margin:6px 0 0">Matched text is highlighted. ' + r.detail + '.</p>';
+  } else if (current === "life") {
+    html += '<div class="stage"><canvas id="cv"></canvas></div><div class="legend"><span><i class="sw blood"></i>live cells after ' + LIFE_STEPS + ' generations</span></div>';
+  } else {
+    html += '<div class="stage"><canvas id="cv"></canvas></div>';
+  }
+  const mb = r ? median(r.tb) : null, mj = r ? median(r.tj) : null, mn = r && r.tn ? median(r.tn) : null;
+  const max = Math.max(mb || 0, mj || 0, mn || 0) || 1;
+  html += '<div class="rows">' + barRow("blood", "Blood (WebAssembly)", mb, max) + barRow("js", "JavaScript (same algorithm)", mj, max);
+  if (current === "regex") html += barRow("nat", "JavaScript built-in RegExp", mn, max);
+  html += '</div>';
+  if (r) {
+    const v = ratioText(mb, mj);
+    html += '<div class="verdict">' + v.big + '<small>' + fmt(mb) + ' vs ' + fmt(mj) + ', median of ' + RUNS + ' runs, measured on this device' +
+      (mn != null ? '. Built-in RegExp: ' + fmt(mn) + ' (' + (mn < mb ? (mb / mn).toFixed(2) + '× faster than Blood' : (mn / mb).toFixed(2) + '× slower than Blood') + ')' : '') + '</small></div>';
+    html += '<div class="runs">Blood runs: ' + r.tb.map(fmt).join(", ") + '<br>JS runs: ' + r.tj.map(fmt).join(", ") + (r.tn ? '<br>RegExp runs: ' + r.tn.map(fmt).join(", ") : '') + '</div>';
+    html += '<div class="check ' + (r.same ? "ok" : "bad") + '">' + (r.same ? "✓ Same result on every side (" + r.detail + ")" : "⚠ Results differ between sides") + '</div>';
+  } else {
+    html += '<div class="verdict" style="font-weight:500;color:var(--mut)">Tap “Run the race” to measure on this device.</div>';
+  }
+  $("panel").innerHTML = html;
+  if (current === "life") { const cv = $("cv"); if (lifeBloodOut) drawLife(cv, lifeBloodOut); else drawLife(cv, lifeInit); }
+  if (current === "mandel") {
+    const cv = $("cv");
+    if (manBloodOut) drawMandel(cv, manBloodOut);
+    else { cv.width = MAN_W; cv.height = MAN_H; const c = cv.getContext("2d"); c.fillStyle = "#0a0608"; c.fillRect(0, 0, MAN_W, MAN_H); c.fillStyle = "#b39aa0"; c.font = "36px sans-serif"; c.textAlign = "center"; c.fillText("Run the race to render", MAN_W / 2, MAN_H / 2); }
+  }
+}
+
+function renderSummary() {
+  const keys = ["regex", "life", "mandel"];
+  if (!keys.every((k) => results[k])) return;
+  let h = '<tr><th>Job</th><th>Blood</th><th>JavaScript</th><th>Speedup</th></tr>';
+  for (const k of keys) {
+    const r = results[k]; const mb = median(r.tb), mj = median(r.tj);
+    h += '<tr><td>' + W[k].title.replace(" (regex-style pattern)", "") + '</td><td>' + fmt(mb) + '</td><td>' + fmt(mj) + '</td><td>' + (mj / mb).toFixed(2) + '×</td></tr>';
+    if (r.tn) { const mn = median(r.tn); h += '<tr><td style="color:var(--mut)">↳ vs built-in RegExp</td><td>' + fmt(mb) + '</td><td>' + fmt(mn) + '</td><td>' + (mn / mb).toFixed(2) + '×</td></tr>'; }
+  }
+  $("summary").innerHTML = h;
+  $("summaryCard").hidden = false;
+}
+
+let running = false;
+async function runAll() {
+  if (running || !B) return;
+  running = true; $("run").disabled = true;
+  try {
+    for (const k of ["regex", "life", "mandel"]) {
+      current = k; updateTabs(); renderPanel();
+      results[k] = await W[k].run();
+      renderPanel();
+      await nextFrame();
+    }
+    current = "regex"; updateTabs(); renderPanel(); renderSummary();
+    status("Done. Measured on this device just now. Tap again to re-run.");
+    $("run").textContent = "↻ Run again";
+  } catch (e) {
+    status("Error: " + (e && e.message ? e.message : e));
+  }
+  running = false; $("run").disabled = false;
+}
+function updateTabs() { document.querySelectorAll(".tab").forEach((t) => t.setAttribute("aria-selected", t.dataset.w === current ? "true" : "false")); }
+document.querySelectorAll(".tab").forEach((t) => t.addEventListener("click", () => { current = t.dataset.w; updateTabs(); renderPanel(); }));
+$("run").addEventListener("click", runAll);
+
+window.__bloodDemo = { results, median, get ready() { return !!B; } };
+
+(async () => {
+  try {
+    await loadBlood();
+    setupBuffers();
+    renderPanel();
+    status("Ready. Blood WebAssembly loaded (" + Math.round(atob(document.getElementById("wasm-b64").textContent.trim()).length / 1024) + " KB).");
+    $("run").disabled = false;
+  } catch (e) {
+    status("Could not start Blood WebAssembly: " + (e && e.message ? e.message : e));
+  }
+})();
+$("run").disabled = true;
+</script>
+</body>
+</html>
